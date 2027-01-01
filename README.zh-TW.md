@@ -296,7 +296,7 @@ services:
 ### 本機建置
 1. Clone 專案並進入目錄：
     ```bash
-    git clone https://github.com/Reaper0x1/bitwarden-portal.git && cd bitwarden-portal
+    git clone https://github.com/enzoki/bitwarden-portal.git && cd bitwarden-portal
     ```
 2. 建立 `.env` 檔並設定變數（可參考 `.env.example`）。
 3. 啟動容器：
