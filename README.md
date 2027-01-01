@@ -299,7 +299,7 @@ services:
 ### Build Locally
 1. Clone the repo and enter the directory:  
     ```bash
-    git clone https://github.com/Reaper0x1/bitwarden-portal.git && cd bitwarden-portal
+    git clone https://github.com/enzoki/bitwarden-portal.git && cd bitwarden-portal
     ```
 2. Create a `.env` file and set the variables. (See `.env.example` as reference)
 3. Start the container:  
