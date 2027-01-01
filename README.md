@@ -241,7 +241,7 @@ The script uses the following environment variables for backup and restore confi
 ```yaml
 services:
     bitwarden-portal:
-        image: reaper0x1/bitwarden-portal:latest
+        image: enzoki/bitwarden-portal:latest
         container_name: bitwarden-portal
         env_file: .env
         volumes:
@@ -255,13 +255,13 @@ services:
 ```yaml
 services:
     bitwarden-portal:
-        image: reaper0x1/bitwarden-portal:latest
+        image: enzoki/bitwarden-portal:latest
         container_name: bitwarden-portal
         environment:
             # Put your cron schedule. 
-            - CRON_SCHEDULE=0 0 * * *
+            - CRON_SCHEDULE=0 4 * * *
             # Your timezone.
-            - TZ=Europe/Berlin
+            - TZ=Asia/Taipei
             # This is the password used to encrypt and decrypt the backup files.
             - ENCRYPTION_PASSWORD=strong-password
             # Your Bitwarden/Vaultwarden SOURCE login info.
