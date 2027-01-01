@@ -91,10 +91,10 @@ docker exec bitwarden-portal /app/backup.sh
 
 ### Log rotation
 
-The script appends to `/app/logs/bitwarden-portal.log` (mounted from `../logs`, i.e. `/root/composes/logs` in this deployment). Rotate it on the host so it cannot fill the disk, e.g. `/etc/logrotate.d/bitwarden-portal`:
+The script appends to `/app/logs/bitwarden-portal.log` (mounted from `./logs`, i.e. `/root/composes/bitwarden-portal/logs` in this deployment). Rotate it on the host so it cannot fill the disk, e.g. `/etc/logrotate.d/bitwarden-portal`:
 
 ```
-/root/composes/logs/bitwarden-portal.log {
+/root/composes/bitwarden-portal/logs/bitwarden-portal.log {
     su root root
     daily
     rotate 14

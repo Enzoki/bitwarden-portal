@@ -38,6 +38,6 @@ services:
       - tailscale  # 確保 Tailscale 先啟動
     volumes:
       - ./backups:/app/backups
-      - ../logs:/app/logs
+      - ./logs:/app/logs
       - ./bitwarden-portal.sh:/app/backup.sh:ro
     restart: unless-stopped
