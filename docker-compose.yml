@@ -1,6 +1,6 @@
 #services:
 #    bitwarden-portal:
-#        image: bitwarden-portal:bw2026.11.1
+#        image: bitwarden-portal:bw2026.11.2
 #        container_name: bitwarden-portal
 #        env_file: .env
 #        volumes:
@@ -26,8 +26,12 @@ services:
 
   # 2. Bitwarden Portal service
   bitwarden-portal:
-    image: bitwarden-portal:bw2026.11.1
-    build: .
+    # image tag 與 build arg 都由 .env 的 BW_CLI_VERSION 決定（未設定時用預設值 2026.11.2）
+    image: bitwarden-portal:bw${BW_CLI_VERSION:-2026.11.2}
+    build:
+      context: .
+      args:
+        BW_CLI_VERSION: ${BW_CLI_VERSION:-2026.11.2}
     container_name: bitwarden-portal
     env_file: .env  # 原本的 Bitwarden 環境變數檔案 / Original Bitwarden environment variable file
     environment:

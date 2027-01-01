@@ -57,41 +57,78 @@ This fork builds on upstream [Reaper0x1/bitwarden-portal](https://github.com/Rea
 - **Log output** (`📝`): persistent log file under `/app/logs` plus stdout.
 - **Telegram notifications**: success / failure notifications when `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set.
 - **Tailscale sidecar**: `docker-compose.yml` runs `tailscale/tailscale` beside the portal (`network_mode: "service:tailscale"`) so the container can reach a private destination.
-- **Pinned Bitwarden CLI**: the `Dockerfile` pins `@bitwarden/cli@2026.11.1` (Vaultwarden ≥ 1.37 requires the newer import payload).
-- **Published image**: `enzoki/bitwarden-portal:bw2026.11.1` (also `:latest`) on Docker Hub, built from this repo's `Dockerfile` (`build: .` in `docker-compose.yml`). Its base image is mirrored as `enzoki/bitwarden-portal-base:sha-a1502fa9af95`, so rebuilds no longer depend on upstream's Docker Hub repo.
+- **Pinned Bitwarden CLI**: the `Dockerfile` pins `@bitwarden/cli@2026.11.2` via the `BW_CLI_VERSION` build arg (Vaultwarden ≥ 1.37 requires the newer import payload; older CLIs get HTTP 422 on import). Override `BW_CLI_VERSION` in `.env` to move to a newer CLI.
+- **Published image**: `enzoki/bitwarden-portal:bw2026.11.2` (also `:latest`) on Docker Hub, built from this repo's `Dockerfile`. Its base image is mirrored as `enzoki/bitwarden-portal-base:sha-a1502fa9af95`, so rebuilds no longer depend on upstream's Docker Hub repo.
 
 ### Updating the Image
 
-1. (Only when upgrading the Bitwarden CLI) bump the version in `Dockerfile` and the image tag in `docker-compose.yml` so they match.
-2. Pull this repo's latest changes, if you deployed from a clone:
+#### Routine update (repo changes, base image)
+
+1. Pull this repo's latest changes, if you deployed from a clone:
    ```bash
    cd /root/composes/bitwarden-portal
    git pull
    ```
-3. Rebuild the image, pulling the latest base image:
+2. Rebuild the image, pulling the latest base image:
    ```bash
    docker compose build --pull
    ```
-4. Recreate the containers so they pick up the rebuilt image:
+3. Recreate the containers so they pick up the rebuilt image:
    ```bash
    docker compose up -d
    ```
-5. Verify:
+4. Verify:
    ```bash
    docker compose ps
    docker logs --tail 20 bitwarden-portal
    ```
-6. (Optional) remove the old dangling image:
+5. (Optional) remove the old dangling image:
    ```bash
    docker image prune -f
    ```
+
+#### When Vaultwarden requires a newer Bitwarden CLI
+
+The Bitwarden CLI is pinned on purpose: Vaultwarden keeps tightening the client API, and each Vaultwarden release lists a **Client compatibility** line in its release notes (e.g. 1.38.0 notes that clients 2026.12.0+ are required for new features and that accounts created with 1.38.0 or upgraded to V2 encryption cannot be used with clients older than 2026.10.1). When the pinned CLI becomes too old, the sync fails (typically HTTP 422 / import error) and the Telegram failure notification fires.
+
+Check what you run versus what exists:
+
+```bash
+docker exec bitwarden-portal bw --version                                     # installed in the image
+curl -s https://registry.npmjs.org/@bitwarden/cli/latest | jq -r .version     # newest on npm
+```
+and read the "Client compatibility" note at https://github.com/dani-garcia/vaultwarden/releases before upgrading Vaultwarden itself.
+
+To bump the CLI — one place only, `.env` (it drives both the build arg and the image tag, so `docker-compose.yml` needs no edit):
+
+```bash
+# append or edit in .env
+BW_CLI_VERSION=2026.12.0
+
+docker compose build --pull
+docker compose up -d
+docker exec bitwarden-portal bw --version      # expect 2026.12.0
+docker exec bitwarden-portal /app/backup.sh    # confirm a real sync succeeds
+```
+
+`image:` is `bitwarden-portal:bw${BW_CLI_VERSION:-2026.11.2}`, so each CLI bump produces a fresh local tag and leaves the previous image available for rollback (`docker image prune -f` removes it).
+
+Publishing a release (maintainer only):
+
+```bash
+docker tag bitwarden-portal:bw<VERSION> enzoki/bitwarden-portal:bw<VERSION>
+docker tag bitwarden-portal:bw<VERSION> enzoki/bitwarden-portal:latest
+docker push enzoki/bitwarden-portal:bw<VERSION>
+docker push enzoki/bitwarden-portal:latest
+```
+Also update the version numbers in the READMEs and the default in `Dockerfile` / `docker-compose.yml`.
 
 To run a sync right away instead of waiting for `CRON_SCHEDULE`:
 ```bash
 docker exec bitwarden-portal /app/backup.sh
 ```
 
-Prefer the prebuilt image? Replace `image:` with `enzoki/bitwarden-portal:bw2026.11.1` (or `:latest`) in `docker-compose.yml` and run `docker compose pull && docker compose up -d` instead of building locally.
+Prefer the prebuilt image? Replace `image:` with `enzoki/bitwarden-portal:latest` in `docker-compose.yml` and run `docker compose pull && docker compose up -d` instead of building locally. `:latest` always points at the newest published build; pin `:bw<VERSION>` instead if you want to control when it changes.
 
 ### Log rotation
 

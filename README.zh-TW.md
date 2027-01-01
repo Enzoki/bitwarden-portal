@@ -56,41 +56,78 @@
 - **日誌輸出**（`📝`）：在 `/app/logs` 下保留日誌檔，同時輸出到 stdout。
 - **Telegram 通知**：設定 `TELEGRAM_BOT_TOKEN` 與 `TELEGRAM_CHAT_ID` 後，成功／失敗都會發送通知。
 - **Tailscale sidecar**：`docker-compose.yml` 會在 portal 旁啟動 `tailscale/tailscale`（`network_mode: "service:tailscale"`），讓容器能連到私人網路中的目的地。
-- **固定 Bitwarden CLI 版本**：`Dockerfile` 固定使用 `@bitwarden/cli@2026.11.1`（Vaultwarden ≥ 1.37 需要較新的匯入內容格式）。
-- **已發布 Image**：Docker Hub 上有 `enzoki/bitwarden-portal:bw2026.11.1`（以及 `:latest`），以本 repo 的 `Dockerfile` 建置（`docker-compose.yml` 的 `build: .`）。其基礎 image 鏡像在 `enzoki/bitwarden-portal-base:sha-a1502fa9af95`，因此重新建置不再依賴上游的 Docker Hub repo。
+- **固定 Bitwarden CLI 版本**：`Dockerfile` 透過 `BW_CLI_VERSION` build arg 固定使用 `@bitwarden/cli@2026.11.2`（Vaultwarden ≥ 1.37 需要較新的匯入內容格式；舊 CLI 匯入會得到 HTTP 422）。要換到更新的 CLI，在 `.env` 設定 `BW_CLI_VERSION` 即可。
+- **已發布 Image**：Docker Hub 上有 `enzoki/bitwarden-portal:bw2026.11.2`（以及 `:latest`），以本 repo 的 `Dockerfile` 建置。其基礎 image 鏡像在 `enzoki/bitwarden-portal-base:sha-a1502fa9af95`，因此重新建置不再依賴上游的 Docker Hub repo。
 
 ### 更新 Image
 
-1. （僅在升級 Bitwarden CLI 時）同時修改 `Dockerfile` 的版本與 `docker-compose.yml` 的 image tag，讓兩者一致。
-2. 若是從 clone 部署，先拉取本 repo 的最新變更：
+#### 例行更新（repo 程式碼、基礎 image）
+
+1. 若是從 clone 部署，先拉取本 repo 的最新變更：
    ```bash
    cd /root/composes/bitwarden-portal
    git pull
    ```
-3. 重新建置 image（會一併拉取最新的基礎 image）：
+2. 重新建置 image（會一併拉取最新的基礎 image）：
    ```bash
    docker compose build --pull
    ```
-4. 重建容器以套用新的 image：
+3. 重建容器以套用新的 image：
    ```bash
    docker compose up -d
    ```
-5. 確認：
+4. 確認：
    ```bash
    docker compose ps
    docker logs --tail 20 bitwarden-portal
    ```
-6. （選用）清除舊的懸空 image：
+5. （選用）清除舊的懸空 image：
    ```bash
    docker image prune -f
    ```
+
+#### 當 Vaultwarden 要求更新版 Bitwarden CLI
+
+Bitwarden CLI 是刻意固定版本的：Vaultwarden 每次 release 都會在 release notes 寫明 **Client compatibility**（例如 1.38.0 註明 2026.12.0+ 的新功能需要新 client，且 1.38.0 建立的帳號或升級成 V2 encryption 的帳號不能用比 2026.10.1 更舊的 client）。當固定的 CLI 太舊時，同步會失敗（通常是 HTTP 422／匯入錯誤），並觸發 Telegram 失敗通知。
+
+先確認目前跑的版本與最新版：
+
+```bash
+docker exec bitwarden-portal bw --version                                     # image 內安裝的版本
+curl -s https://registry.npmjs.org/@bitwarden/cli/latest | jq -r .version     # npm 上的最新版
+```
+升級 Vaultwarden 本身之前，先看 https://github.com/dani-garcia/vaultwarden/releases 的「Client compatibility」。
+
+要升 CLI 只需要改 `.env` 一個地方（它同時決定 build arg 和 image tag，`docker-compose.yml` 不必動）：
+
+```bash
+# 在 .env 加上或修改
+BW_CLI_VERSION=2026.12.0
+
+docker compose build --pull
+docker compose up -d
+docker exec bitwarden-portal bw --version      # 期望看到 2026.12.0
+docker exec bitwarden-portal /app/backup.sh    # 實際跑一次同步確認成功
+```
+
+`image:` 是 `bitwarden-portal:bw${BW_CLI_VERSION:-2026.11.2}`，所以每次換 CLI 都會產生新的本機 tag，舊 image 仍在，可以回滾（`docker image prune -f` 會清掉）。
+
+發布 image（僅維護者）：
+
+```bash
+docker tag bitwarden-portal:bw<VERSION> enzoki/bitwarden-portal:bw<VERSION>
+docker tag bitwarden-portal:bw<VERSION> enzoki/bitwarden-portal:latest
+docker push enzoki/bitwarden-portal:bw<VERSION>
+docker push enzoki/bitwarden-portal:latest
+```
+同時把三份 README 的版本號與 `Dockerfile`／`docker-compose.yml` 的預設值一起更新。
 
 若要立即執行一次同步，不必等 `CRON_SCHEDULE`：
 ```bash
 docker exec bitwarden-portal /app/backup.sh
 ```
 
-想直接用現成 image？把 `docker-compose.yml` 的 `image:` 改成 `enzoki/bitwarden-portal:bw2026.11.1`（或 `:latest`），執行 `docker compose pull && docker compose up -d` 即可，不必本機建置。
+想直接用現成 image？把 `docker-compose.yml` 的 `image:` 改成 `enzoki/bitwarden-portal:latest`，執行 `docker compose pull && docker compose up -d`，不必本機建置。`:latest` 永遠指向最新發布的 build；想自己控制升級時機就固定成 `:bw<VERSION>`。
 
 ### Log 輪替
 
