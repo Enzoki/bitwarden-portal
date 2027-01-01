@@ -58,7 +58,7 @@ This fork builds on upstream [Reaper0x1/bitwarden-portal](https://github.com/Rea
 - **Telegram notifications**: success / failure notifications when `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set.
 - **Tailscale sidecar**: `docker-compose.yml` runs `tailscale/tailscale` beside the portal (`network_mode: "service:tailscale"`) so the container can reach a private destination.
 - **Pinned Bitwarden CLI**: the `Dockerfile` pins `@bitwarden/cli@2026.11.1` (Vaultwarden ≥ 1.37 requires the newer import payload).
-- **Local image build**: `docker-compose.yml` builds `bitwarden-portal:bw2026.11.1` from this repo's `Dockerfile` (`build: .`).
+- **Published image**: `enzoki/bitwarden-portal:bw2026.11.1` (also `:latest`) on Docker Hub, built from this repo's `Dockerfile` (`build: .` in `docker-compose.yml`). Its base image is mirrored as `enzoki/bitwarden-portal-base:sha-a1502fa9af95`, so rebuilds no longer depend on upstream's Docker Hub repo.
 
 ### Updating the Image
 
@@ -90,6 +90,8 @@ To run a sync right away instead of waiting for `CRON_SCHEDULE`:
 ```bash
 docker exec bitwarden-portal /app/backup.sh
 ```
+
+Prefer the prebuilt image? Replace `image:` with `enzoki/bitwarden-portal:bw2026.11.1` (or `:latest`) in `docker-compose.yml` and run `docker compose pull && docker compose up -d` instead of building locally.
 
 ### Log rotation
 

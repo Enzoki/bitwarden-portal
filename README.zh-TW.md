@@ -57,7 +57,7 @@
 - **Telegram 通知**：設定 `TELEGRAM_BOT_TOKEN` 與 `TELEGRAM_CHAT_ID` 後，成功／失敗都會發送通知。
 - **Tailscale sidecar**：`docker-compose.yml` 會在 portal 旁啟動 `tailscale/tailscale`（`network_mode: "service:tailscale"`），讓容器能連到私人網路中的目的地。
 - **固定 Bitwarden CLI 版本**：`Dockerfile` 固定使用 `@bitwarden/cli@2026.11.1`（Vaultwarden ≥ 1.37 需要較新的匯入內容格式）。
-- **本機建置 Image**：`docker-compose.yml` 會以本 repo 的 `Dockerfile` 建置 `bitwarden-portal:bw2026.11.1`（`build: .`）。
+- **已發布 Image**：Docker Hub 上有 `enzoki/bitwarden-portal:bw2026.11.1`（以及 `:latest`），以本 repo 的 `Dockerfile` 建置（`docker-compose.yml` 的 `build: .`）。其基礎 image 鏡像在 `enzoki/bitwarden-portal-base:sha-a1502fa9af95`，因此重新建置不再依賴上游的 Docker Hub repo。
 
 ### 更新 Image
 
@@ -89,6 +89,8 @@
 ```bash
 docker exec bitwarden-portal /app/backup.sh
 ```
+
+想直接用現成 image？把 `docker-compose.yml` 的 `image:` 改成 `enzoki/bitwarden-portal:bw2026.11.1`（或 `:latest`），執行 `docker compose pull && docker compose up -d` 即可，不必本機建置。
 
 ### Log 輪替
 
