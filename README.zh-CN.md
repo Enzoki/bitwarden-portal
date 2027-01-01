@@ -238,7 +238,7 @@ docker exec bitwarden-portal /app/backup.sh
 ```yaml
 services:
     bitwarden-portal:
-        image: reaper0x1/bitwarden-portal:latest
+        image: enzoki/bitwarden-portal:latest
         container_name: bitwarden-portal
         env_file: .env
         volumes:
@@ -252,13 +252,13 @@ services:
 ```yaml
 services:
     bitwarden-portal:
-        image: reaper0x1/bitwarden-portal:latest
+        image: enzoki/bitwarden-portal:latest
         container_name: bitwarden-portal
         environment:
             # 你的 cron 计划
-            - CRON_SCHEDULE=0 0 * * *
+            - CRON_SCHEDULE=0 4 * * *
             # 你的时区
-            - TZ=Europe/Berlin
+            - TZ=Asis/Taipei
             # 用于加密与解密备份文件的密码
             - ENCRYPTION_PASSWORD=strong-password
             # 源 Bitwarden/Vaultwarden 的登录信息
@@ -296,7 +296,7 @@ services:
 ### 本地构建
 1. Clone 仓库并进入目录：
     ```bash
-    git clone https://github.com/Reaper0x1/bitwarden-portal.git && cd bitwarden-portal
+    git clone https://github.com/enzoki/bitwarden-portal.git && cd bitwarden-portal
     ```
 2. 创建 `.env` 文件并设置变量（可参考 `.env.example`）。
 3. 启动容器：
