@@ -1,6 +1,8 @@
 # Bitwarden Portal
 Automate backup and restore between Bitwarden and/or Vaultwarden vault.
 
+[English](README.md) | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md)
+
 <p align="center">
   <img src="logo.png" alt=""/>
 </p>
