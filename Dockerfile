@@ -1,36 +1,4 @@
-# Use a Node.js base image
-FROM node:20.19-alpine3.20
-
-ENV TZ="Europe/Berlin"
-RUN apk --no-cache add tzdata
-
-# Set working directory
-WORKDIR /app
-
-# Install required packages
-RUN apk --no-cache add python3 curl bash ca-certificates openssl ncurses coreutils make gcc g++ libgcc linux-headers grep util-linux binutils findutils uuidgen wget unzip tar openssl jq bash
-
-# Install Bitwarden CLI
-RUN npm install -g @bitwarden/cli
-
-# Define a default cron schedule
-ENV CRON_SCHEDULE="0 0 * * *"
-
-# Create a cron job file with the defined schedule
-RUN echo "$CRON_SCHEDULE root /app/backup.sh > /var/log/cron.log 2>&1" > /etc/crontabs/root
-
-# Copy your script and encryption files to the container
-COPY ./bitwarden-portal.sh /app/backup.sh
-
-# Copy custom SSL certificates
-COPY ./certs/* /usr/local/share/ca-certificates/
-COPY ./certs/* /usr/share/ca-certificates/
-
-# Update SSL certificates
-RUN update-ca-certificates
-
-# Make your script executable
-RUN chmod +x /app/backup.sh
-
-# Start cron and log output to console
-CMD ["sh", "-c", "echo \"$CRON_SCHEDULE /app/backup.sh > /proc/1/fd/1 2>&1\" > /etc/crontabs/root && crond -f -L /dev/stdout"]
+# bw CLI 版本必須支援新版 /api/ciphers/import 契約（Vaultwarden >= 1.37 需要 ciphers/folders/folderRelationships）
+# 2026-11-29: dest 升到 Vaultwarden 1.37.5 後，image 內建的 bw 2025.3.0 送舊格式 -> Rocket 422，改為固定新版 CLI
+FROM reaper0x1/bitwarden-portal:latest
+RUN npm install -g @bitwarden/cli@2026.11.1 --no-audit --no-fund

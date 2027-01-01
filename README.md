@@ -11,6 +11,9 @@ Automate backup and restore between Bitwarden and/or Vaultwarden vault.
 ## Table of Contents
 - [Description](#description)
 - [Features](#features)
+- [Fork Notes (Enzoki)](#fork-notes-enzoki)
+  - [Updating the Image](#updating-the-image)
+  - [Log rotation](#log-rotation)
 - [How It Works](#how-it-works)
 - [Manual Recovery Process](#manual-recovery-process)
 - [Environment Variables](#environment-variables)
@@ -43,6 +46,66 @@ Additionally, the script securely deletes outdated files while maintaining a min
 - **✒️ Self-Signed certificate**: Supports self-signed certificates for local domain.
 - ❌ Does not support attachments backup
 - **🔄 Manual Recovery**: Allows manual decryption and import of backups into a Bitwarden or Vaultwarden vault, facilitating data recovery if needed.
+- **📝 Log output**: Every run writes its output both to the container log (stdout) and to a log file (default `/app/logs/bitwarden-portal.log`, override with `LOG_FILE`).
+
+## Fork Notes (Enzoki)
+
+This fork builds on upstream [Reaper0x1/bitwarden-portal](https://github.com/Reaper0x1/bitwarden-portal) and adds:
+
+- **Log output** (`📝`): persistent log file under `/app/logs` plus stdout.
+- **Telegram notifications**: success / failure notifications when `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set.
+- **Tailscale sidecar**: `docker-compose.yml` runs `tailscale/tailscale` beside the portal (`network_mode: "service:tailscale"`) so the container can reach a private destination.
+- **Pinned Bitwarden CLI**: the `Dockerfile` pins `@bitwarden/cli@2026.11.1` (Vaultwarden ≥ 1.37 requires the newer import payload).
+- **Local image build**: `docker-compose.yml` builds `bitwarden-portal:bw2026.11.1` from this repo's `Dockerfile` (`build: .`).
+
+### Updating the Image
+
+1. (Only when upgrading the Bitwarden CLI) bump the version in `Dockerfile` and the image tag in `docker-compose.yml` so they match.
+2. Pull this repo's latest changes, if you deployed from a clone:
+   ```bash
+   cd /root/composes/bitwarden-portal
+   git pull
+   ```
+3. Rebuild the image, pulling the latest base image:
+   ```bash
+   docker compose build --pull
+   ```
+4. Recreate the containers so they pick up the rebuilt image:
+   ```bash
+   docker compose up -d
+   ```
+5. Verify:
+   ```bash
+   docker compose ps
+   docker logs --tail 20 bitwarden-portal
+   ```
+6. (Optional) remove the old dangling image:
+   ```bash
+   docker image prune -f
+   ```
+
+To run a sync right away instead of waiting for `CRON_SCHEDULE`:
+```bash
+docker exec bitwarden-portal /app/backup.sh
+```
+
+### Log rotation
+
+The script appends to `/app/logs/bitwarden-portal.log` (mounted from `../logs`, i.e. `/root/composes/logs` in this deployment). Rotate it on the host so it cannot fill the disk, e.g. `/etc/logrotate.d/bitwarden-portal`:
+
+```
+/root/composes/logs/bitwarden-portal.log {
+    su root root
+    daily
+    rotate 14
+    maxsize 10M
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}
+```
 
 ## How It Works
 
@@ -114,12 +177,15 @@ The script uses the following environment variables for backup and restore confi
   - `ENABLE_PRUNING`: If set to `false` no backups will be pruned. (Default: `true`)
   - `RETENTION_DAYS`: Number of days after which outdated files can be deleted. Backups older than this value will be deleted.
   - `MIN_FILES`: Minimum number of backup files to retain. If all your backups are older than RETENTION_DAYS, keep the minimum files based on this value.
+  - `LOG_FILE`: Path of the log file (Default: `/app/logs/bitwarden-portal.log`). The directory is created if missing.
 
 ### Directories Created
 
 - **Backup Folders**
   - `backups/source`: Folder for source vault backups.
   - `backups/dest`: Folder for destination vault backups.
+- **Log Folder**
+  - `logs`: Log file output (`logs/bitwarden-portal.log`). Rotate it on the host (see [Log rotation](#log-rotation)) so it cannot grow without bound.
 
 
 ## Getting Started
@@ -202,7 +268,7 @@ services:
     
 ## Roadmap
 - Self-signed certificate with docker-compose (not only by local build).
-- Output logs.
+- ~~Output logs.~~ (implemented in this fork, see [Fork Notes](#fork-notes-enzoki))
 - Attachments backup and transfer.
 
 ## Self-Signed Certificate

@@ -1,6 +1,13 @@
+logs/
 backups/
 
 certs/*
 !certs/README.md
 
 .env
+
+# host-local state / leftovers (not for the repo)
+tailscale-state/
+old/
+*.bak-*
+backup.sh.orig

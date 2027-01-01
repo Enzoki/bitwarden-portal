@@ -1,6 +1,14 @@
 #!/bin/bash
 
 TIMESTAMP=$(date "+%Y-%m-%d_%H-%M-%S")
+START_TIME=$(date +%s)
+START_TIME_HUMAN=$(date '+%Y-%m-%d %H:%M:%S')
+
+#---------------------#
+# Telegram 通知配置   #
+#---------------------#
+TELEGRAM_BOT_TOKEN="${TELEGRAM_BOT_TOKEN:-}"
+TELEGRAM_CHAT_ID="${TELEGRAM_CHAT_ID:-}"
 
 #-------------------#
 # Helper Functions  #
@@ -31,7 +39,7 @@ encrypt_file() {
         echo "✕ Error: Failed to encrypt file $input_file."
         exit 1
     fi
-    
+
     echo "# Encryption successful: $output_file_name."
 }
 
@@ -72,22 +80,15 @@ purge_folder() {
 
     echo "# Purging files in folder: $folder_name."
 
-    # Find all files in the folder sorted by modification time (oldest first)
     all_files=$(find "$folder_path" -type f -printf "%T@ %p\n" | sort -n)
-
-    # Find files older than the retention period
     old_files=$(find "$folder_path" -type f -mtime +"$retention_days")
-
-    # Find files newer than the retention period
     recent_files=$(find "$folder_path" -type f -mtime -"$retention_days")
 
-    # Check if there are no files in the folder
     if [ -z "$all_files" ]; then
         echo "# No files found in the folder: $folder_path. Nothing to purge."
         return
     fi
 
-    # Case 1: If there are recent files, delete only the files older than retention_days
     if [ -n "$recent_files" ]; then
         if [ -n "$old_files" ]; then
             echo "# Found files modified within the last $retention_days days. Deleting only older files..."
@@ -96,7 +97,6 @@ purge_folder() {
             echo "# No files older than $retention_days days to delete. Nothing to purge."
         fi
     else
-        # Case 2: If all files are older than retention_days, keep only the most recent max_files files
         echo "# All files are older than $retention_days days. Keeping the most recent $max_files files..."
         echo "$all_files" | head -n -"$max_files" | awk '{print $2}' | xargs -I{} rm -f "{}"
     fi
@@ -109,33 +109,93 @@ cleanup_unencrypted() {
     rm -f "$TEMP_FOLDER"/*.json
 }
 
-# Set traps to ensure cleanup is performed on exit or error
-trap cleanup_unencrypted SIGINT SIGTERM EXIT
+#-------------------#
+# 通知函数         #
+#-------------------#
+notify() {
+    local message="$1"
+
+    if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+        echo "# Telegram 未配置（TELEGRAM_BOT_TOKEN 或 TELEGRAM_CHAT_ID 为空），跳过通知。"
+        return
+    fi
+
+    curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+        -d chat_id="${TELEGRAM_CHAT_ID}" \
+        -d text="$message" \
+        -d parse_mode="Markdown" > /dev/null 2>&1
+
+    if [ $? -eq 0 ]; then
+        echo "# Telegram 通知已发送。"
+    else
+        echo "# 警告：Telegram 通知发送失败。"
+    fi
+}
+
+#-------------------#
+# 退出处理         #
+#-------------------#
+finalize() {
+    local exit_code=$?
+
+    cleanup_unencrypted
+
+    # 计算耗时
+    local end_time=$(date +%s)
+    local end_time_human=$(date '+%Y-%m-%d %H:%M:%S')
+    local duration=$((end_time - START_TIME))
+    local duration_min=$((duration / 60))
+    local duration_sec=$((duration % 60))
+
+    # 执行笔数（total_items 在 DEST REMOVE OLD 段被赋值）
+    local item_count="${total_items:-0}"
+
+    if [ $exit_code -eq 0 ]; then
+        echo "########## BITWARDEN_PORTAL_SYNC_SUCCESS ##########"
+        notify "✅ *Bitwarden Portal 同步成功*
+开始：${START_TIME_HUMAN}
+结束：${end_time_human}
+耗时：${duration_min}分${duration_sec}秒
+笔数：${item_count}"
+    else
+        echo "########## BITWARDEN_PORTAL_SYNC_FAILED (exit code: $exit_code) ##########"
+        notify "❌ *Bitwarden Portal 同步失败*
+开始：${START_TIME_HUMAN}
+结束：${end_time_human}
+耗时：${duration_min}分${duration_sec}秒
+进度：${CURRENT_ITEM:-0}/${item_count}
+退出码：${exit_code}
+请检查容器日志确认原因。"
+    fi
+
+    exit $exit_code
+}
+
+trap cleanup_unencrypted SIGINT SIGTERM
+trap finalize EXIT
 
 
 #------#
 # INIT #
 #------#
 
-# Create folder if not exists 
+echo "# bw CLI version: $(bw --version 2>/dev/null | tail -1)"
+
 SOURCE_FOLDER="/app/backups/source"
 DEST_FOLDER="/app/backups/dest"
 
 mkdir -p "$SOURCE_FOLDER"
-
 if [ $? -ne 0 ]; then
     echo "✕ Error: Failed to create folder /backups/source."
     exit 1
 fi
 
 mkdir -p "$DEST_FOLDER"
-
 if [ $? -ne 0 ]; then
     echo "✕ Error: Failed to create folder /backups/dest."
     exit 1
 fi
 
-# Create temporary folder for unencrypted files
 TEMP_FOLDER="/tmp/bitwarden_unencrypted"
 mkdir -p "$TEMP_FOLDER"
 if [ $? -ne 0 ]; then
@@ -143,7 +203,15 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
-# Clean up any existing unencrypted backup files from TEMP_FOLDER
+# ============================================================
+# Log output: everything from here on is also appended to $LOG_FILE
+# (default /app/logs/bitwarden-portal.log; override with the LOG_FILE env var)
+# ============================================================
+LOG_FILE="${LOG_FILE:-/app/logs/bitwarden-portal.log}"
+LOG_DIR="$(dirname "$LOG_FILE")"
+mkdir -p "$LOG_DIR" || echo "✕ Error: Failed to create log folder $LOG_DIR." >&2
+exec > >(tee -a "$LOG_FILE") 2>&1
+
 echo "# Cleaning up any existing unencrypted backup files..."
 rm -f "$TEMP_FOLDER"/*.json
 
@@ -161,12 +229,9 @@ sleep 1
 
 echo "# Start Time: $(date)"
 
-# Set the filename for our json export as variable
 SOURCE_EXPORT_OUTPUT_BASE="bw_export_source_"
 SOURCE_NEW_FILENAME="$SOURCE_EXPORT_OUTPUT_BASE$TIMESTAMP.json"
-# Unencrypted file stored in temporary folder
 SOURCE_OUTPUT_FILE_PATH="$TEMP_FOLDER/$SOURCE_NEW_FILENAME"
-# Encrypted file stored in source backup folder
 ENCRYPTED_SOURCE_OUTPUT_FILE_PATH="$SOURCE_FOLDER/$SOURCE_NEW_FILENAME.enc"
 
 
@@ -182,14 +247,12 @@ sleep 1
 # SOURCE LOGIN #
 #--------------#
 
-# Lets make sure we're logged out before we start
 echo "# Logging out from Bitwarden..."
 bw logout >/dev/null
 
 export BW_CLIENTID=${SOURCE_CLIENT_ID}
 export BW_CLIENTSECRET=${SOURCE_CLIENT_SECRET}
 
-# Login to our Server
 echo "# Logging into Source server..."
 bw config server "$SOURCE_SERVER"
 
@@ -203,7 +266,6 @@ fi
 
 printf '\n'
 
-# By using an API Key, we need to unlock the vault to get a sessionID
 echo "# Unlocking the vault..."
 SOURCE_SESSION=$(bw unlock "$SOURCE_PASSWORD" --raw)
 
@@ -212,7 +274,6 @@ if [ -z "$SOURCE_SESSION" ]; then
     exit 1
 fi
 
-# Synchronizing the vault
 echo "# Synchronizing the vault..."
 bw sync --session "$SOURCE_SESSION"
 printf '\n'
@@ -236,11 +297,9 @@ fix_permissions "$PUID" "$PGID" "$SOURCE_OUTPUT_FILE_PATH"
 # SOURCE EXPORT ENCRYPT #
 #-----------------------#
 
-# Encrypt the exported file
 encrypt_file "$SOURCE_OUTPUT_FILE_PATH" "$ENCRYPTED_SOURCE_OUTPUT_FILE_PATH" "$ENCRYPTION_PASSWORD"
 fix_permissions "$PUID" "$PGID" "$ENCRYPTED_SOURCE_OUTPUT_FILE_PATH"
 
-# Remove the unencrypted file
 echo "# Removed unencrypted file."
 rm -f "$SOURCE_OUTPUT_FILE_PATH"
 
@@ -253,7 +312,6 @@ echo "# Locking the vault..."
 bw lock
 echo ""
 
-# Logout
 echo "# Logging out from Bitwarden..."
 bw logout >/dev/null
 
@@ -269,15 +327,11 @@ sleep 1
 # RESTORE #
 #---------#
 
-# Restoring process
 echo "########## Start of Restore process ##########"
 
-# We want to remove items later, so we set a base filename now
 DEST_EXPORT_OUTPUT_BASE="bw_export_dest_"
 DEST_NEW_FILENAME="$DEST_EXPORT_OUTPUT_BASE$TIMESTAMP.json"
-# Unencrypted file stored in temporary folder
 DEST_OUTPUT_FILE_PATH="$TEMP_FOLDER/$DEST_NEW_FILENAME"
-# Encrypted file stored in destination backup folder
 ENCRYPTED_DEST_OUTPUT_FILE_PATH="$DEST_FOLDER/$DEST_NEW_FILENAME.enc"
 
 
@@ -295,7 +349,6 @@ sleep 1
 export BW_CLIENTID=${DEST_CLIENT_ID}
 export BW_CLIENTSECRET=${DEST_CLIENT_SECRET}
 
-# Login to our Server
 echo "# Logging into Dest server..."
 bw config server "$DEST_SERVER"
 
@@ -308,7 +361,6 @@ fi
 
 printf '\n'
 
-# By using an API Key, we need to unlock the vault to get a sessionID
 echo "# Unlocking the vault..."
 DEST_SESSION=$(bw unlock "$DEST_PASSWORD" --raw)
 
@@ -317,7 +369,6 @@ if [ -z "$DEST_SESSION" ]; then
     exit 1
 fi
 
-# Synchronizing the vault
 echo "# Synchronizing the vault..."
 bw sync --session "$DEST_SESSION"
 printf '\n'
@@ -327,7 +378,6 @@ printf '\n'
 # DEST EXPORT #
 #-------------#
 
-# Export what's currently in the vault, so we can remove it
 echo "# Exporting current items from destination vault..."
 bw --session "$DEST_SESSION" export --raw --format json > "$DEST_OUTPUT_FILE_PATH"
 
@@ -342,7 +392,6 @@ fix_permissions "$PUID" "$PGID" "$DEST_OUTPUT_FILE_PATH"
 # DEST EXPORT ENCRYPT #
 #---------------------#
 
-# Encrypt the exported file
 echo "# Encrypting exported file..."
 encrypt_file "$DEST_OUTPUT_FILE_PATH" "$ENCRYPTED_DEST_OUTPUT_FILE_PATH" "$ENCRYPTION_PASSWORD"
 fix_permissions "$PUID" "$PGID" "$ENCRYPTED_DEST_OUTPUT_FILE_PATH"
@@ -353,7 +402,6 @@ sleep 1
 # DEST REMOVE OLD #
 #-----------------#
 
-# Find and remove all folders, items, attachments, and org collections
 echo "# Removing items from the destination vault... This might take some time."
 
 ### FOLDERS
@@ -363,16 +411,11 @@ if [ -z "$total_folders" ] || [ "$total_folders" -eq 0 ]; then
     echo "# No folders found to delete."
 else
     current_folder=0
-
-    # Loop on folders to remove
     for id in $(jq -r '.folders[]? | .id' "$DEST_OUTPUT_FILE_PATH"); do
         current_folder=$((current_folder + 1))
         echo "# Deleting folder [$current_folder/$total_folders]"
-    
-        # Delete folder
         bw --session "$DEST_SESSION" --raw delete -p folder "$id"
     done
-
     echo "# Folders deleted successfully."
 fi
 
@@ -380,21 +423,18 @@ sleep 1
 
 ### ITEMS
 total_items=$(jq '.items | length' "$DEST_OUTPUT_FILE_PATH")
+total_items=${total_items:-0}
 
 if [ -z "$total_items" ] || [ "$total_items" -eq 0 ]; then
     echo "# No items found to delete."
 else
     current_item=0
-
-    # Loop on IDs with progress
     for id in $(jq -r '.items[]? | .id' "$DEST_OUTPUT_FILE_PATH"); do
         current_item=$((current_item + 1))
+        CURRENT_ITEM=$current_item
         echo "# Deleting item [$current_item/$total_items]"
-
-        # Remove item
         bw --session "$DEST_SESSION" --raw delete -p item "$id"
     done
-
     echo "# Items deleted successfully."
 fi
 
@@ -407,24 +447,17 @@ if [ -z "$total_attach" ] || [ "$total_attach" -eq 0 ]; then
     echo "# No attachments found to delete."
 else
     current_attach=0
-
-    # Loop on IDs with progress
     for id in $(jq -r '.attachments[]? | .id' "$DEST_OUTPUT_FILE_PATH"); do
         current_attach=$((current_attach + 1))
         echo "# Deleting attachment [$current_attach/$total_attach]"
-
-        # Remove attachment
         bw --session "$DEST_SESSION" --raw delete -p attachment "$id"
     done
-
     echo "# Attachments deleted successfully."
 fi
-
 
 echo "# Vault purged successfully."
 echo "# Total removed -> Folders:[${total_folders:-"0"}] - Items:[${total_items:-"0"}] - Attachments:[${total_attach:-"0"}]"
 
-# Remove the unencrypted file
 echo "# Removed unencrypted file"
 rm -f "$DEST_OUTPUT_FILE_PATH"
 
@@ -434,18 +467,13 @@ sleep 1
 # DEST IMPORT SOURCE BACKUP #
 #---------------------------#
 
-# Restoring from source backup (encrypted)
 DEST_LATEST_BACKUP="$ENCRYPTED_SOURCE_OUTPUT_FILE_PATH"
-# Decrypted file stored in temporary folder
 DECRYPTED_SOURCE_OUTPUT_FILE_PATH="$TEMP_FOLDER/$SOURCE_NEW_FILENAME"
 
-# Decrypt the latest backup
 echo "# Decrypting the latest backup..."
 decrypt_file "$DEST_LATEST_BACKUP" "$DECRYPTED_SOURCE_OUTPUT_FILE_PATH" "$ENCRYPTION_PASSWORD"
 fix_permissions "$PUID" "$PGID" "$DECRYPTED_SOURCE_OUTPUT_FILE_PATH"
 
-
-# Import the decrypted backup
 echo "# Importing the decrypted backup: $DECRYPTED_SOURCE_OUTPUT_FILE_PATH"
 bw --session "$DEST_SESSION" --raw import bitwardenjson "$DECRYPTED_SOURCE_OUTPUT_FILE_PATH"
 if [ $? -ne 0 ]; then
@@ -453,7 +481,6 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
-# Remove the decrypted file
 rm -f "$DECRYPTED_SOURCE_OUTPUT_FILE_PATH"
 echo "# Decrypted backup imported and removed."
 
@@ -464,7 +491,6 @@ echo "# Decrypted backup imported and removed."
 
 echo "# Locking the vault and logout from destination server..."
 bw lock > /dev/null
-
 bw logout > /dev/null
 
 echo "########## End of Restore Process ##########"
