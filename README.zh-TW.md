@@ -238,7 +238,7 @@ docker exec bitwarden-portal /app/backup.sh
 ```yaml
 services:
     bitwarden-portal:
-        image: reaper0x1/bitwarden-portal:latest
+        image: enzoki/bitwarden-portal:latest
         container_name: bitwarden-portal
         env_file: .env
         volumes:
@@ -252,13 +252,13 @@ services:
 ```yaml
 services:
     bitwarden-portal:
-        image: reaper0x1/bitwarden-portal:latest
+        image: enzoki/bitwarden-portal:latest
         container_name: bitwarden-portal
         environment:
             # 你的 cron 排程
-            - CRON_SCHEDULE=0 0 * * *
+            - CRON_SCHEDULE=0 4 * * *
             # 你的時區
-            - TZ=Europe/Berlin
+            - TZ=Asia/Taipei
             # 用來加密與解密備份檔的密碼
             - ENCRYPTION_PASSWORD=strong-password
             # 來源 Bitwarden/Vaultwarden 的登入資訊
