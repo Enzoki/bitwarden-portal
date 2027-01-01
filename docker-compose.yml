@@ -8,34 +8,34 @@
 #        restart: unless-stopped
 
 services:
-  # 1. Tailscale Sidecar 服務
+  # 1. Tailscale Sidecar service(optional)
   tailscale:
     image: tailscale/tailscale:latest
     container_name: bitwarden-portal-ts
-    hostname: bitwarden-portal  # 這是該容器在 Tailscale 網路中的名稱
+    hostname: bitwarden-portal  # 這是在Tailscale網路中container的名稱 / this is the container name in Tailscale network
     environment:
-      - TS_AUTHKEY=${TS_AUTHKEY}  # 從 .env 讀取 Key
+      - TS_AUTHKEY=${TS_AUTHKEY}  # read the Key form .env
       - TS_STATE_DIR=/var/lib/tailscale
       - TS_USERSPACE=false
     volumes:
-      - ./tailscale-state:/var/lib/tailscale  # 持久化 Tailscale 狀態
-      - /dev/net/tun:/dev/net/tun  # 共享虛擬網卡
+      - ./tailscale-state:/var/lib/tailscale  # 持久化 Tailscale 狀態 / Persisting Tailscale State
+      - /dev/net/tun:/dev/net/tun  # 共享虛擬網卡 / Shared Virtual Network Adapter
     cap_add:
-      - net_admin  # 賦予網路管理權限[citation:2][citation:16]
+      - net_admin  # 賦予網路管理權限[citation:2][citation:16] / Grant network management privileges[citation:2][citation:16]
     restart: unless-stopped
 
-  # 2. Bitwarden Portal 服務
+  # 2. Bitwarden Portal service
   bitwarden-portal:
     image: bitwarden-portal:bw2026.11.1
     build: .
     container_name: bitwarden-portal
-    env_file: .env  # 原本的 Bitwarden 環境變數檔案
+    env_file: .env  # 原本的 Bitwarden 環境變數檔案 / Original Bitwarden environment variable file
     environment:
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
       - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
-    network_mode: "service:tailscale"  # 關鍵：共享 Tailscale 的網路
+    network_mode: "service:tailscale"  # 關鍵：共享 Tailscale 的網路 / Key: Sharing a Tailscale Network
     depends_on:
-      - tailscale  # 確保 Tailscale 先啟動
+      - tailscale  # 確保 Tailscale 先啟動 / Ensure Tailscale starts first
     volumes:
       - ./backups:/app/backups
       - ./logs:/app/logs
